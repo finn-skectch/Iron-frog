@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Frog Snout: Fly Fighter</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #87CEEB; /* Sky blue background */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+        }
+        h1 {
+            color: #333;
+            margin-top: 20px;
+            margin-bottom: 5px;
+        }
+        p {
+            margin: 5px;
+            color: #555;
+            font-weight: bold;
+        }
+        canvas {
+            background-color: #a0d8ef;
+            border: 4px solid #4CAF50;
+            border-radius: 10px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
+            margin-top: 10px;
+        }
+        #instructions {
+            margin-top: 15px;
+            text-align: center;
+            background: rgba(255, 255, 255, 0.7);
+            padding: 10px 20px;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Frog Snout</h1>
+    <p>Use W, A, S, D to shoot your tongue!</p>
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+    
+    <div id="instructions">
+        <strong>W:</strong> Attack Up | <strong>A:</strong> Attack Left | <strong>S:</strong> Attack Down | <strong>D:</strong> Attack Right <br>
+        <em>Press Space to Restart if you lose!</em>
+    </div>
+
+<script>
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    // Game Variables
+    let score = 0;
+    let gameOver = false;
+    let frames = 0;
+    let flies = [];
+    let flySpawnRate = 100;
+
+    // Frog Object
+    const frog = {
+        x: canvas.width / 2,
+        y: canvas.height / 2 + 50,
+        radius: 30,
+        color: '#32CD32',
+        attackDir: null, // 'w', 'a', 's', 'd'
+        attackTimer: 0,
+        maxAttackFrames: 15,
+        tongueLength: 160
+    };
+
+    // Listen for inputs
+    window.addEventListener("keydown", function(e) {
+        const key = e.key.toLowerCase();
+        
+        // Restart game
+        if (gameOver && e.code === "Space") {
+            resetGame();
+            return;
+        }
+
+        if (gameOver) return;
+
+        // Attack inputs (only attack if not currently attacking)
+        if (frog.attackTimer === 0 && ['w', 'a', 's', 'd'].includes(key)) {
+            frog.attackDir = key;
+            frog.attackTimer = frog.maxAttackFrames;
+        }
+    });
+
+    function resetGame() {
+        score = 0;
+        gameOver = false;
+        frames = 0;
+        flies = [];
+        flySpawnRate = 100;
+        frog.attackTimer = 0;
+        gameLoop();
+    }
+
+    function spawnFly() {
+        // As score increases, spawn flies faster
+        if (frames % flySpawnRate === 0) {
+            // Pick a side: 0 = left, 1 = right, 2 = top
+            let side = Math.floor(Math.random() * 3);
+            let fx, fy, dx, dy;
+
+            if (side === 0) { // Left
+                fx = -20;
+                fy = frog.y - 40 + Math.random() * 80;
+                dx = 2 + Math.random() * 3 + (score * 0.1);
+                dy = (frog.y - fy) / 100;
+            } else if (side === 1) { // Right
+                fx = canvas.width + 20;
+                fy = frog.y - 40 + Math.random() * 80;
+                dx = -(2 + Math.random() * 3 + (score * 0.1));
+                dy = (frog.y - fy) / 100;
+            } else { // Top
+                fx = frog.x - 50 + Math.random() * 100;
+                fy = -20;
+                dx = (frog.x - fx) / 100;
+                dy = 2 + Math.random() * 3 + (score * 0.1);
+            }
+
+            flies.push({
+                x: fx, y: fy,
+                vx: dx, vy: dy,
+                radius: 12,
+                wobble: Math.random() * Math.PI * 2
+            });
+
+            // Make game harder over time
+            if (flySpawnRate > 30) flySpawnRate -= 2;
+        }
+    }
+
+    function checkCollisions() {
+        // Frog hit box
+        for (let i = 0; i < flies.length; i++) {
+            let fly = flies[i];
+            
+            // Check if fly hits frog
+            let dist = Math.hypot(frog.x - fly.x, frog.y - fly.y);
+            if (dist < frog.radius + fly.radius - 5) {
+                gameOver = true;
+            }
+
+            // Check if tongue hits fly
+            if (frog.attackTimer > 0) {
+                let hit = false;
+                let tRatio = (frog.maxAttackFrames - frog.attackTimer) / (frog.maxAttackFrames / 2);
+                if (tRatio > 1) tRatio = 2 - tRatio; // Extend then retract
+                
+                let currentTongueLen = frog.tongueLength * tRatio;
+
+                // Simple box collision based on direction
+                let tX = frog.x;
+                let tY = frog.y;
+                let tW = 20;
+                let tH = 20;
+
+                if (frog.attackDir === 'a') { tX = frog.x - currentTongueLen; tW = currentTongueLen; tY -= 10; }
+                else if (frog.attackDir === 'd') { tX = frog.x; tW = currentTongueLen; tY -= 10; }
+                else if (frog.attackDir === 'w') { tY = frog.y - currentTongueLen; tH = currentTongueLen; tX -= 10; }
+                else if (frog.attackDir === 's') { tY = frog.y; tH = currentTongueLen; tX -= 10; }
+
+                // AABB collision between tongue rect and fly circle
+                let testX = fly.x;
+                let testY = fly.y;
+                
+                if (fly.x < tX) testX = tX;
+                else if (fly.x > tX + tW) testX = tX + tW;
+                if (fly.y < tY) testY = tY;
+                else if (fly.y > tY + tH) testY = tY + tH;
+
+                let distX = fly.x - testX;
+                let distY = fly.y - testY;
+                let distance = Math.sqrt((distX*distX) + (distY*distY));
+
+                if (distance <= fly.radius) {
+                    hit = true;
+                }
+
+                if (hit) {
+                    flies.splice(i, 1);
+                    i--;
+                    score++;
+                }
+            }
+        }
+    }
+
+    function update() {
+        if (gameOver) return;
+        frames++;
+
+        // Update Frog Attack
+        if (frog.attackTimer > 0) {
+            frog.attackTimer--;
+        }
+
+        spawnFly();
+
+        // Update Flies
+        for (let i = 0; i < flies.length; i++) {
+            let f = flies[i];
+            f.x += f.vx;
+            f.y += f.vy + Math.sin(frames * 0.1 + f.wobble) * 2; // Wobble effect
+            
+            // Remove if off screen
+            if (f.x < -100 || f.x > canvas.width + 100 || f.y > canvas.height + 100) {
+                flies.splice(i, 1);
+                i--;
+            }
+        }
+
+        checkCollisions();
+    }
+
+    function draw() {
+        // Clear canvas
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Draw ground
+        ctx.fillStyle = "#8B4513";
+        ctx.fillRect(0, frog.y + frog.radius - 5, canvas.width, canvas.height);
+        ctx.fillStyle = "#228B22";
+        ctx.fillRect(0, frog.y + frog.radius - 5, canvas.width, 15);
+
+        // Draw Tongue
+        if (frog.attackTimer > 0) {
+            ctx.fillStyle = "#FF69B4"; // Pink tongue
+            
+            // Calculate tongue extension (extends halfway, retracts halfway)
+            let tRatio = (frog.maxAttackFrames - frog.attackTimer) / (frog.maxAttackFrames / 2);
+            if (tRatio > 1) tRatio = 2 - tRatio; 
+            
+            let currentTongueLen = frog.tongueLength * tRatio;
+
+            ctx.beginPath();
+            if (frog.attackDir === 'a') {
+                ctx.rect(frog.x - currentTongueLen, frog.y - 5, currentTongueLen, 10);
+                ctx.arc(frog.x - currentTongueLen, frog.y, 5, 0, Math.PI*2);
+            } else if (frog.attackDir === 'd') {
+                ctx.rect(frog.x, frog.y - 5, currentTongueLen, 10);
+                ctx.arc(frog.x + currentTongueLen, frog.y, 5, 0, Math.PI*2);
+            } else if (frog.attackDir === 'w') {
+                ctx.rect(frog.x - 5, frog.y - currentTongueLen, 10, currentTongueLen);
+                ctx.arc(frog.x, frog.y - currentTongueLen, 5, 0, Math.PI*2);
+            } else if (frog.attackDir === 's') {
+                ctx.rect(frog.x - 5, frog.y, 10, currentTongueLen);
+                ctx.arc(frog.x, frog.y + currentTongueLen, 5, 0, Math.PI*2);
+            }
+            ctx.fill();
+        }
+
+        // Draw Frog
+        ctx.fillStyle = frog.color;
+        ctx.beginPath();
+        ctx.arc(frog.x, frog.y, frog.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#006400";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        // Frog Eyes
+        ctx.fillStyle = "white";
+        ctx.beginPath();
+        ctx.arc(frog.x - 10, frog.y - 20, 8, 0, Math.PI * 2);
+        ctx.arc(frog.x + 10, frog.y - 20, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "black";
+        
+        // Eyes look in direction of attack
+        let eyeOffsetX = 0; let eyeOffsetY = 0;
+        if (frog.attackTimer > 0) {
+            if (frog.attackDir === 'a') eyeOffsetX = -3;
+            if (frog.attackDir === 'd') eyeOffsetX = 3;
+            if (frog.attackDir === 'w') eyeOffsetY = -3;
+            if (frog.attackDir === 's') eyeOffsetY = 3;
+        }
+        ctx.beginPath();
+        ctx.arc(frog.x - 10 + eyeOffsetX, frog.y - 20 + eyeOffsetY, 3, 0, Math.PI * 2);
+        ctx.arc(frog.x + 10 + eyeOffsetX, frog.y - 20 + eyeOffsetY, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Draw Flies
+        for (let f of flies) {
+            // Wings
+            ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+            ctx.beginPath();
+            ctx.ellipse(f.x - 6, f.y - 8, 8, 4, Math.PI / 4, 0, Math.PI * 2);
+            ctx.ellipse(f.x + 6, f.y - 8, 8, 4, -Math.PI / 4, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Body
+            ctx.fillStyle = "#111";
+            ctx.beginPath();
+            ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Red eyes
+            ctx.fillStyle = "red";
+            ctx.beginPath();
+            ctx.arc(f.x - 3, f.y - 2, 2, 0, Math.PI*2);
+            ctx.arc(f.x + 3, f.y - 2, 2, 0, Math.PI*2);
+            ctx.fill();
+        }
+
+        // Draw Score
+        ctx.fillStyle = "black";
+        ctx.font = "bold 24px Arial";
+        ctx.fillText("Flies Eaten: " + score, 20, 30);
+
+        // Draw Game Over
+        if (gameOver) {
+            ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            ctx.fillStyle = "white";
+            ctx.font = "bold 50px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2);
+            
+            ctx.font = "24px Arial";
+            ctx.fillText("Score: " + score, canvas.width / 2, canvas.height / 2 + 40);
+            ctx.fillText("Press SPACE to Restart", canvas.width / 2, canvas.height / 2 + 80);
+            ctx.textAlign = "left"; // reset
+        }
+    }
+
+    function gameLoop() {
+        update();
+        draw();
+        if (!gameOver) {
+            requestAnimationFrame(gameLoop);
+        }
+    }
+
+    // Start Game
+    gameLoop();
+</script>
+
+</body>
+</html>
